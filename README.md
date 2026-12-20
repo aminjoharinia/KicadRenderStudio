@@ -3,6 +3,10 @@
 A PCB Editor toolbar button that renders the board with KiCad's own raytracer at
 any size up to 8192 x 8192, with a live preview.
 
+No need to change your screen resolution or stretch the 3D viewer across a big monitor
+to get a sharp picture: KiCad's own "Export Current View" saves only as many pixels as
+the window has, while this renders at the size you type in, even on a small laptop screen.
+
 - Size presets (Full HD to 8K, square, portrait) or any custom size
 - Camera presets; drag the preview to orbit, middle or right drag to move the board, scroll to zoom, drawn live on the GPU
 - Brightness and colour for the top, side, camera and bottom lights, plus side light height
@@ -14,18 +18,44 @@ any size up to 8192 x 8192, with a live preview.
 
 ## Requirements
 
-- KiCad 9 or newer
-- macOS (the installer and the timings below are for macOS; other systems are untested)
+- KiCad 9 or newer, on macOS, Windows or Linux
+- Nothing else: it uses the Python, wxPython and `kicad-cli` that come with KiCad
 
-## Install (macOS)
+## Install
 
-    git clone https://github.com/AminJoharinia/KicadRenderStudio.git
+Get the code, with `git clone https://github.com/AminJoharinia/KicadRenderStudio.git`
+or **Code > Download ZIP** on GitHub (unzip it). Then put the `studio_render` folder in
+KiCad's plugin folder, either with the install script or by hand.
+
+**macOS and Linux**
+
     cd KicadRenderStudio
-    ./install.sh          # or ./install.sh 9.0
+    ./install.sh          # or ./install.sh 9.0 for KiCad 9
 
-The plugin shows up as "Studio Render" in the PCB Editor toolbar.
+**Windows** (PowerShell)
 
-Then in the PCB Editor: Tools > External Plugins > Refresh Plugins.
+    cd KicadRenderStudio
+    powershell -ExecutionPolicy Bypass -File install.ps1          # or ... install.ps1 9.0
+
+The scripts link the folder instead of copying it, so a `git pull` updates the plugin.
+Keep the downloaded folder where it is.
+
+**By hand**: copy the `studio_render` folder into the plugin folder for your system
+(use `9.0` for KiCad 9). In the PCB Editor, **Tools > External Plugins > Open Plugin
+Directory** opens it.
+
+| System | Plugin folder |
+| --- | --- |
+| macOS | `~/Documents/KiCad/10.0/scripting/plugins` |
+| Windows | `%USERPROFILE%\Documents\KiCad\10.0\scripting\plugins` |
+| Linux | `~/.local/share/kicad/10.0/scripting/plugins` |
+| Linux (Flatpak) | `~/.var/app/org.kicad.KiCad/data/kicad/10.0/scripting/plugins` |
+
+Then, in the PCB Editor: **Tools > External Plugins > Refresh Plugins**. The plugin shows
+up as "Studio Render" in the toolbar.
+
+Tested on macOS. Windows and Linux use the same code paths for finding `kicad-cli` and
+OpenGL, but have not been tested yet; reports are welcome.
 
 ## Speed
 
