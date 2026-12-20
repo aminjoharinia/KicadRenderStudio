@@ -3,6 +3,8 @@
 A PCB Editor toolbar button that renders the board with KiCad's own raytracer at
 any size up to 8192 x 8192, with a live preview.
 
+![The Studio Render window: live preview of a board on the left, image, camera and light settings on the right](docs/screenshot.webp)
+
 No need to change your screen resolution or stretch the 3D viewer across a big monitor
 to get a sharp picture: KiCad's own "Export Current View" saves only as many pixels as
 the window has, while this renders at the size you type in, even on a small laptop screen.
