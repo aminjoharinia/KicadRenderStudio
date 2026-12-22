@@ -10,6 +10,7 @@ import wx.glcanvas
 from . import engine, gpu
 
 PREVIEW_DELAY_MS = 250
+WATCH_MS = 1000  # how often to look for a saved or changed board
 CUSTOM = "Custom"
 # What the GPU view shows.
 LIVE_KEYS = ("side", "rotate_x", "rotate_z", "zoom", "pan_x", "pan_y", "perspective",
@@ -29,6 +30,7 @@ CELL = 12  # checkerboard squares
 # time: {board path: (time it was saved, gpu.Mesh)}
 MESHES = {}
 ACCENT = (10, 108, 245)
+WARNING = (214, 120, 0)
 
 
 def theme():
@@ -391,7 +393,8 @@ class Preview(wx.Panel):
 
 
 class StudioWindow(wx.Frame):
-    def __init__(self, parent, board_path, kicad_settings):
+    def __init__(self, parent, board_path, kicad_settings, change_count):
+        """change_count() returns a number that KiCad raises with every change to the board."""
         super().__init__(parent, title="Studio Render - " + os.path.basename(board_path),
                          size=(1300, 900))
         self.board = board_path
@@ -413,11 +416,18 @@ class StudioWindow(wx.Frame):
         self.closed = False
         self.generation = 0
         self.timer = wx.Timer(self)
+        self.watch = wx.Timer(self)
+        self.board_time = self._saved_time()
+        self._change_count = change_count
+        self._launch_count = None
+        self._launch_unsaved = False
         self._build()
         self._show_settings()
         self.Bind(wx.EVT_TIMER, self._start_preview, self.timer)
+        self.Bind(wx.EVT_TIMER, self._check_board, self.watch)
         self.Bind(wx.EVT_CLOSE, self._close)
         self.timer.StartOnce(50)
+        self.watch.Start(WATCH_MS)
 
     # ---- layout ----
 
@@ -485,6 +495,9 @@ class StudioWindow(wx.Frame):
         side.SetMinSize((410, -1))
 
         self.status = wx.StaticText(root, style=wx.ST_ELLIPSIZE_MIDDLE)
+        self.unsaved = wx.StaticText(root, label="Unsaved changes in the PCB Editor will not be rendered")
+        self.unsaved.SetForegroundColour(wx.Colour(*WARNING))
+        self.unsaved.Hide()
         self.gauge = wx.Gauge(root, range=100, size=(160, -1))
         self.reset = wx.Button(root, label="Reset")
         self.cancel = wx.Button(root, label="Cancel")
@@ -495,7 +508,7 @@ class StudioWindow(wx.Frame):
         self.render.Bind(wx.EVT_BUTTON, self._render)
         bar = wx.BoxSizer(wx.HORIZONTAL)
         bar.Add(self.status, 1, wx.ALIGN_CENTER_VERTICAL)
-        for item in (self.gauge, self.reset, self.cancel, self.render):
+        for item in (self.unsaved, self.gauge, self.reset, self.cancel, self.render):
             bar.Add(item, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
 
         top = wx.BoxSizer(wx.HORIZONTAL)
@@ -669,6 +682,51 @@ class StudioWindow(wx.Frame):
         self._match_presets()
         self.preview.move_camera(self.s)
         self.timer.StartOnce(PREVIEW_DELAY_MS)
+
+    # ---- the board file ----
+
+    def _saved_time(self):
+        try:
+            return os.path.getmtime(self.board)
+        except OSError:  # missing for a moment while KiCad replaces it
+            return None
+
+    def launched(self):
+        """Call this while the plugin runs. KiCad marks the board as changed right after
+        any plugin has run, which must not count as a change here."""
+        self._launch_unsaved = self._has_unsaved_changes()
+
+        def after():
+            if not self.closed:
+                self._launch_count = self._change_count()
+                self._check_board()
+
+        wx.CallAfter(after)
+
+    def _has_unsaved_changes(self):
+        """KiCad starts the title of the PCB Editor with a star while there are unsaved changes."""
+        name = os.path.splitext(os.path.basename(self.board))[0]
+        parent = self.GetParent()
+        if not parent or not parent.GetTitle().startswith("*" + name):
+            self._launch_count = None  # saved since the launch, so the next star is a real change
+            return False
+        if self._launch_count is None:
+            return True
+        return self._launch_unsaved or self._change_count() != self._launch_count
+
+    def _check_board(self, _event=None):
+        """Update the preview after the board is saved, and warn about unsaved changes."""
+        unsaved = self._has_unsaved_changes()
+        if unsaved != self.unsaved.IsShown():
+            self.unsaved.Show(unsaved)
+            self.root.Layout()
+        saved = self._saved_time()
+        if saved is None or saved == self.board_time:
+            return
+        self.board_time = saved
+        if not self.final_job:  # otherwise the preview is updated when the image is done
+            self._idle_status()
+            self.timer.StartOnce(PREVIEW_DELAY_MS)
 
     # ---- GPU view ----
 
@@ -883,12 +941,13 @@ class StudioWindow(wx.Frame):
         self.render.GetParent().Layout()
 
     def _idle_status(self):
-        saved = time.strftime("%H:%M on %d %b", time.localtime(os.path.getmtime(self.board)))
+        saved = time.strftime("%H:%M on %d %b", time.localtime(self.board_time))
         self.status.SetLabel("Renders the board as last saved, at " + saved)
 
     def _close(self, event):
         self.closed = True
         self.timer.Stop()
+        self.watch.Stop()
         for job in (self.preview_job, self.final_job, self.mesh_job):
             if job:
                 job.cancel()

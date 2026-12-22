@@ -54,6 +54,12 @@ DEFAULTS = {
     "lights": LIGHTING["Studio soft"],
 }
 
+# Values allowed for the settings that are a choice.
+CHOICES = {
+    "quality": ("fast", "high", "basic", "user"), "background": ("transparent", "opaque"),
+    "side": ("top", "bottom"), "preview_quality": ("live", "fast", "basic", "image"),
+}
+
 
 # The "fast" quality: every effect of KiCad's "high", with fewer rays, and the floor
 # only when asked for. At 4K "high" spends about three quarters of its time on the floor.
@@ -94,6 +100,26 @@ def settings_path():
     return os.path.join(base, "kicad-studio-render", "settings.json")
 
 
+def check_settings(s):
+    """Raise ValueError for values that the window or kicad-cli cannot use."""
+    lights = s["lights"]
+    numbers = [lights["elevation"]] + [lights[key][0] for key in ("top", "side", "camera", "bottom")]
+    for key, default in DEFAULTS.items():
+        if key in CHOICES:
+            if s[key] not in CHOICES[key]:
+                raise ValueError("bad %s: %r" % (key, s[key]))
+        elif isinstance(default, bool):
+            if not isinstance(s[key], bool):
+                raise ValueError("bad %s: %r" % (key, s[key]))
+        elif key != "lights":
+            numbers.append(s[key])
+    if not all(type(n) in (int, float) and math.isfinite(n) for n in numbers):
+        raise ValueError("bad number")
+    if type(s["width"]) is not int or type(s["height"]) is not int:
+        raise ValueError("bad size")
+    build_args(s, "b.kicad_pcb", "o.png")  # checks the size limits and the colours
+
+
 def load_settings(path=None):
     result = defaults()
     try:
@@ -101,7 +127,7 @@ def load_settings(path=None):
             saved = json.load(f)
         merged = dict(result, **{k: v for k, v in saved.items() if k in result})
         merged["lights"] = dict(result["lights"], **merged["lights"])
-        build_args(merged, "b.kicad_pcb", "o.png")  # rejects damaged values
+        check_settings(merged)
         return merged
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return result

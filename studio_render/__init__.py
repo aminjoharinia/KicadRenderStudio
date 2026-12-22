@@ -21,12 +21,15 @@ class StudioRender(pcbnew.ActionPlugin):
             wx.MessageBox("Save the board first, then open Studio Render.", "Studio Render")
             return
         if self.window and self.window.board == path:
+            self.window.launched()
             self.window.Raise()
             return
         if self.window:
             self.window.Close()
         parent = next((w for w in wx.GetTopLevelWindows() if w.GetName() == "PcbFrame"), None)
-        self.window = StudioWindow(parent, path, pcbnew.SETTINGS_MANAGER.GetUserSettingsPath())
+        self.window = StudioWindow(parent, path, pcbnew.SETTINGS_MANAGER.GetUserSettingsPath(),
+                                   lambda: pcbnew.GetBoard().GetTimeStamp())
+        self.window.launched()
         self.window.Bind(wx.EVT_WINDOW_DESTROY, self._gone)
         self.window.Show()
 

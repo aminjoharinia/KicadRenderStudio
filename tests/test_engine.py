@@ -76,7 +76,11 @@ class Settings(unittest.TestCase):
             path = os.path.join(d, "x", "s.json")
             engine.save_settings(dict(engine.defaults(), width=1234), path)
             self.assertEqual(engine.load_settings(path)["width"], 1234)
-            for bad in ("{", "[]", '{"width": "no"}', '{"lights": 3}', '{"lights": {"top": [1, "red"]}}'):
+            for bad in ("{", "[]", '{"width": "no"}', '{"lights": 3}', '{"lights": {"top": [1, "red"]}}',
+                        '{"quality": "ultra"}', '{"background": "x"}', '{"side": "left"}',
+                        '{"preview_quality": 1}', '{"floor": "no"}', '{"zoom": NaN}', '{"width": 100.5}',
+                        '{"quality": []}', '{"lights": {"top": ["35", "#ffffff"]}}',
+                        '{"lights": {"elevation": null}}'):
                 with open(path, "w") as f:
                     f.write(bad)
                 self.assertEqual(engine.load_settings(path), engine.defaults(), bad)
