@@ -15,8 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.9", "3.13"]  # 3.9 is the one in KiCad for macOS
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        python: ["3.9", "3.13"]  # 3.9 is in KiCad for macOS; newer Ubuntu images lack it
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
