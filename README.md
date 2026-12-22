@@ -20,10 +20,21 @@ the window has, while this renders at the size you type in, even on a small lapt
 
 ## Requirements
 
-- KiCad 9 or newer, on macOS, Windows or Linux
+- KiCad 9 or 10, on macOS, Windows or Linux
 - Nothing else: it uses the Python, wxPython and `kicad-cli` that come with KiCad
 
 ## Install
+
+Download `KicadRenderStudio-<version>.zip` from the
+[latest release](https://github.com/aminjoharinia/KicadRenderStudio/releases/latest) and keep
+it zipped. In KiCad's main window open **Plugin and Content Manager**, choose
+**Install from File...** and pick the ZIP. "Studio Render" is then in the PCB Editor's
+toolbar; if it is not, use **Tools > External Plugins > Refresh Plugins**.
+
+### From the source code
+
+Use this to change the code or to follow the newest version. Do not combine it with the
+package above, or the button shows up twice.
 
 Get the code, with `git clone https://github.com/AminJoharinia/KicadRenderStudio.git`
 or **Code > Download ZIP** on GitHub (unzip it). Then put the `studio_render` folder in
@@ -91,6 +102,15 @@ ready a few seconds after the window opens, and is refreshed when the board is s
 - `tests/test_engine.py`: run with any Python 3.9+, no extra packages:
 
       python3 tests/test_engine.py
+
+- `tests/render_board.py`: renders a small board with the installed KiCad
+- `packaging/build.py`: builds the ZIP for the Plugin and Content Manager in `dist/`
+
+GitHub runs the tests on macOS, Windows and Linux, and renders with KiCad 9 and 10 on Linux.
+
+To make a release, set the new version in `packaging/metadata.json`, commit it, and push a
+tag with the same version, such as `v1.0.0`. The release gets the ZIP and the
+`metadata.json` to submit to [KiCad's repository](https://gitlab.com/kicad/addons/metadata).
 
 ## License
 

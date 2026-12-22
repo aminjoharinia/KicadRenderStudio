@@ -1,0 +1,79 @@
+# Tests every push and pull request. A tag such as v1.0.0 also makes a release.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.9", "3.13"]  # 3.9 is the one in KiCad for macOS
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python tests/test_engine.py
+      - run: python tests/test_package.py
+
+  kicad:
+    name: render with KiCad ${{ matrix.kicad }}
+    strategy:
+      fail-fast: false
+      matrix:
+        kicad: ["9.0", "10.0"]
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:${{ matrix.kicad }}
+      options: --user root
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tests/render_board.py
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python packaging/build.py "$TAG"
+      - name: Check against KiCad's schema
+        run: |
+          pip install check-jsonschema
+          check-jsonschema --schemafile https://go.kicad.org/pcm/schemas/v2 packaging/metadata.json dist/metadata.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: dist/
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test, kicad, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
