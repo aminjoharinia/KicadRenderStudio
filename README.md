@@ -5,10 +5,10 @@ any size up to 8192 x 8192, with a live preview.
 
 ![The Studio Render window: live preview of a board on the left, image, camera and light settings on the right](docs/screenshot.webp)
 
-[![A cinematic turntable made with the plugin and Blender](docs/cinematic.gif)](docs/cinematic.mp4)
+https://github.com/user-attachments/assets/f5741155-de3a-4a5c-a5f6-647494519c76
 
-A cinematic turntable of a real board, made with this plugin and Blender. Click it for the
-[full movie](docs/cinematic.mp4) (1280 x 720, 16 seconds).
+A cinematic turntable of a real board, made with this plugin and Blender. If you see only a link
+above, the movie is also in [docs/cinematic.mp4](docs/cinematic.mp4).
 
 No need to change your screen resolution or stretch the 3D viewer across a big monitor
 to get a sharp picture: KiCad's own "Export Current View" saves only as many pixels as
