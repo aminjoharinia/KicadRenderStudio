@@ -59,7 +59,7 @@ DEFAULTS = {
     "background_colour": "#ffffff",
     "side": "top", "rotate_x": -45, "rotate_z": 45, "zoom": 65, "pan_x": 0, "pan_y": 0,
     "perspective": True, "floor": False, "stackup_colors": False,
-    "preview_quality": "live", "both_sides": False,
+    "preview_quality": "live", "both_sides": False, "open_after": True,
     "renderer": "kicad", "turn_size": 640, "turn_frames": 36, "turn_seconds": 4,
     "turn_style": "simple", "turn_zoom": 180,
     "lights": LIGHTING["Studio soft"],

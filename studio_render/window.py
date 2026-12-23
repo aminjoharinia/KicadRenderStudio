@@ -532,6 +532,9 @@ class StudioWindow(wx.Frame):
         self.unsaved = wx.StaticText(root, label="Unsaved changes in the PCB Editor will not be rendered")
         self.unsaved.SetForegroundColour(wx.Colour(*WARNING))
         self.unsaved.Hide()
+        self.open_after = wx.CheckBox(root, label="Open when finished")
+        self.open_after.SetToolTip("Opens the saved picture, animation or movie in your usual app for such files")
+        self.open_after.Bind(wx.EVT_CHECKBOX, lambda e: self.s.update(open_after=self.open_after.GetValue()))
         self.gauge = wx.Gauge(root, range=100, size=(160, -1))
         self.reset = wx.Button(root, label="Reset")
         self.cancel = wx.Button(root, label="Cancel")
@@ -542,7 +545,7 @@ class StudioWindow(wx.Frame):
         self.render.Bind(wx.EVT_BUTTON, self._render)
         bar = wx.BoxSizer(wx.HORIZONTAL)
         bar.Add(self.status, 1, wx.ALIGN_CENTER_VERTICAL)
-        for item in (self.unsaved, self.gauge, self.reset, self.cancel, self.render):
+        for item in (self.unsaved, self.open_after, self.gauge, self.reset, self.cancel, self.render):
             bar.Add(item, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
 
         top = wx.BoxSizer(wx.HORIZONTAL)
@@ -552,7 +555,7 @@ class StudioWindow(wx.Frame):
         outer.Add(top, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 16)
         outer.Add(bar, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 16)
         root.SetSizer(outer)
-        self.SetMinSize((1000, 600))
+        self.SetMinSize((1150, 600))
         for event in (wx.EVT_SPINCTRL, wx.EVT_TEXT):
             self.width.Bind(event, self._changed)
             self.height.Bind(event, self._changed)
@@ -673,6 +676,7 @@ class StudioWindow(wx.Frame):
         self.stackup.SetValue(s["stackup_colors"])
         self.perspective.SetValue(s["perspective"])
         self.both_sides.SetValue(s["both_sides"])
+        self.open_after.SetValue(s["open_after"])
         self.preview_quality.SetSelection([key for key, _ in PREVIEW_QUALITIES].index(s["preview_quality"]))
         for key in ("rotate_x", "rotate_z", "zoom", "pan_x", "pan_y"):
             getattr(self, key).SetValue(round(s[key]))
@@ -1088,7 +1092,13 @@ class StudioWindow(wx.Frame):
                 self.status.SetLabel("Only %s was saved." % names)
             wx.MessageBox(str(error), "Studio Render", wx.ICON_ERROR, self)
         else:
-            self.status.SetLabel("Saved %s in %.1f s" % (names, time.time() - started))
+            text = "Saved %s in %.1f s" % (names, time.time() - started)
+            # The setting is read now, so it can still be changed during a long render.
+            if self.s["open_after"]:
+                failed = [p for p in saved if not wx.LaunchDefaultApplication(p)]
+                if failed:
+                    text += ", but no app could open it"
+            self.status.SetLabel(text)
         self.timer.StartOnce(PREVIEW_DELAY_MS)
 
     def _thread(self, job, done, progress=None):

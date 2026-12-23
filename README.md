@@ -91,6 +91,8 @@ OpenGL, but have not been tested yet; reports are welcome.
 
 The picture is saved wherever you choose, next to the board file by default. While it renders you can
 follow the progress and press **Cancel**; a cancelled render never damages an existing file.
+With **Open when finished** ticked, as it is by default, the picture, animation or movie then opens in your
+usual app for such files. You can still change this while it renders.
 All settings are remembered for the next time. **Reset** brings back the defaults, and keeps your presets.
 
 ![The same board rendered in Blender, on the studio floor](docs/blender.webp)
