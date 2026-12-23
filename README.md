@@ -16,7 +16,7 @@ the window has, while this renders at the size you type in, even on a small lapt
 - Opens in a live preview that looks like KiCad's 3D viewer and never waits for the raytracer
   (about 6 s to load a board the first time, then at once while KiCad stays open)
 - The preview has its own quality setting, so it stays quick when the image is set to High
-- Transparent background, floor with shadows, PNG or JPEG
+- Transparent background or any colour, floor with shadows, PNG or JPEG
 - Your own named presets for size, camera and lights: the **…** button beside each list
 - Turntable: one full turn of the board as an animated GIF or PNG
 - With [Blender](https://www.blender.org) installed: more realistic pictures, and MP4 movies of the turntable
@@ -112,9 +112,13 @@ shorter turntables). **Longest side** goes up to 3840 pixels; PNG is the better 
 If Blender is installed in its usual place, choose it as the **Renderer** for still pictures, or
 save a turntable as `.mp4`. It works in the background with the same camera, lights and size.
 
-- **Quality** sets the number of rays: Draft 32, Fast 96, High 256 per pixel, and half of that for movies.
-- A filled background is a studio floor. With a transparent one, **Floor with shadows** adds only the shadow.
+- **Quality** sets the number of rays: Draft 48, Fast 96, High 256 per pixel, and half of that for movies.
+- A filled background is a grey studio floor, and **Colour** gives that floor your colour. The lights
+  make it lighter or darker than the exact colour; KiCad's pictures have the exact one. With a transparent one, **Floor with shadows** adds only the shadow.
 - Movies have 24 frames per second and always show the studio floor, as MP4 has no transparency.
+- **Movie > Cinematic** makes a slow turn while the camera glides closer and lower, then back, with
+  a light blur in front of and behind the middle of the board. It ends where it starts, so it loops.
+  **Zoom in %** sets how close it gets. Every second of a movie is 24 pictures, so long ones take a while.
 - The live preview, GIFs and animated PNGs are still made by KiCad, so Blender's colours differ from the preview.
 - KiCad's 3D file has no real materials, so the plugin guesses metal and plastic from the colours.
 

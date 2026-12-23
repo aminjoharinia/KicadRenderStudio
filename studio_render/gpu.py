@@ -218,6 +218,19 @@ def camera(s, centre, scale, aspect):
     return projection, view
 
 
+def cinematic(s, part):
+    """Settings at this part (0-1) of a cinematic turn: closer and lower half way, then back.
+
+    Starts and ends at s without a jump in place or speed, so that the movie can loop.
+    """
+    near = (1 - math.cos(2 * math.pi * part)) / 2
+    zoom, tilt = float(s["zoom"]), float(s["rotate_x"])
+    closest = max(zoom, min(300, zoom * s["turn_zoom"] / 100))  # not into the components
+    lower = min(12, max(0, 65 - abs(tilt)))  # stays above the horizon
+    return dict(s, zoom=zoom * (closest / zoom) ** near,
+                rotate_x=tilt + near * math.copysign(lower, tilt or -1))
+
+
 def lights(s, from_below):
     """[(direction, (r, g, b))] for KiCad's lights, with directions in GLB space.
 
@@ -298,7 +311,7 @@ class Scene:
         gl.glLightModelfv(0x0B53, (ctypes.c_float * 4)(0.2, 0.2, 0.2, 1))
 
     def _backdrop(self, settings, width, height, cell):
-        """The same checkerboard as the raytraced preview, or KiCad's gradient."""
+        """The same checkerboard as the raytraced preview, the chosen colour, or KiCad's gradient."""
         gl = self.gl
         for mode in (0x1700, 0x1701):
             gl.glMatrixMode(mode)
@@ -312,6 +325,10 @@ class Scene:
                 for col in range(row % 2, math.ceil(width / cell), 2):
                     x, y = col * w - 1, 1 - row * h
                     gl.glRectf(x, y - h, x + w, y)
+        elif settings["background"] == "colour":
+            value = settings["background_colour"]
+            gl.glColor3f(*[int(value[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+            gl.glRectf(-1, -1, 1, 1)
         else:
             gl.glBegin(7)  # GL_QUADS
             for shade, y in (((0.8, 0.8, 0.9), 1), ((0.4, 0.4, 0.5), -1)):

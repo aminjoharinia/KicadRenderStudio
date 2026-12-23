@@ -12,9 +12,10 @@ from . import engine, gpu
 PREVIEW_DELAY_MS = 250
 WATCH_MS = 1000  # how often to look for a saved or changed board
 CUSTOM = "Custom"
+CINEMATIC_SECONDS = 16
 # What the GPU view shows.
 LIVE_KEYS = ("side", "rotate_x", "rotate_z", "zoom", "pan_x", "pan_y", "perspective",
-             "lights", "background", "width", "height")
+             "lights", "background", "background_colour", "width", "height")
 BACKGROUND = (34, 35, 38)
 QUALITIES = [("fast", "Fast"), ("high", "High"), ("basic", "Draft"),
              ("user", "Same as 3D viewer")]
@@ -479,8 +480,16 @@ class StudioWindow(wx.Frame):
         self.renderer = self._choice(card, "Renderer", ["KiCad", "Blender" if self.has_blender else "Blender (not installed)"])
         self.renderer.Enable(self.has_blender)
         self.quality = self._choice(card, "Quality", [label for _, label in QUALITIES])
-        self.background = self._choice(card, "Background", ["Transparent", "Filled"])
-        self.background.SetToolTip("KiCad fills it with a gradient, Blender with a studio floor")
+        self.background = wx.Choice(card, choices=["Transparent", "Filled", "Colour"])
+        self.background.Bind(wx.EVT_CHOICE, self._changed)
+        self.background_colour = wx.ColourPickerCtrl(card, size=SWATCH)
+        self.background_colour.Bind(wx.EVT_COLOURPICKER_CHANGED, self._changed)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        row.Add(self.background, 1, wx.ALIGN_CENTER_VERTICAL)
+        row.Add(self.background_colour, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
+        self._row(card, "Background", row)
+        self.background.SetToolTip("Filled: a gradient in KiCad, a grey studio floor in Blender.\n"
+                                   "Colour: your colour, as the studio floor in Blender")
         self.floor = self._check(card, "Floor with shadows (slower)")
         self.stackup = self._check(card, "Use board stackup colours")
         self.both_sides = self._check(card, "Also render the front, matching angle")
@@ -507,7 +516,10 @@ class StudioWindow(wx.Frame):
         card = section("Turntable")
         self.turn_size = self._choice(card, "Longest side", ["%d pixels" % v for v in engine.CHOICES["turn_size"]])
         self.turn_frames = self._choice(card, "Frames", [str(v) for v in engine.CHOICES["turn_frames"]])
-        self.turn_seconds = self._slider(card, "Seconds", 1, 20)
+        self.turn_seconds = self._slider(card, "Seconds", 1, 60)
+        self.turn_style = self._choice(card, "Movie", ["Simple turn", "Cinematic, zooms in and out"], self._pick_style)
+        self.turn_style.SetToolTip("How the camera moves in an MP4 movie by Blender")
+        self.turn_zoom = self._slider(card, "Zoom in %", 100, 300)
         self.turntable = wx.Button(card, label="Save turntable...")
         self.turntable.SetToolTip("One full turn of the board from this view: an animated GIF or PNG by KiCad,"
                                   " or an MP4 movie by Blender with %d frames per second" % engine.MOVIE_FPS)
@@ -655,7 +667,8 @@ class StudioWindow(wx.Frame):
         self.height.SetValue(s["height"])
         self.quality.SetSelection([key for key, _ in QUALITIES].index(s["quality"]))
         self.renderer.SetSelection(engine.CHOICES["renderer"].index(s["renderer"]))
-        self.background.SetSelection(["transparent", "opaque"].index(s["background"]))
+        self.background.SetSelection(engine.CHOICES["background"].index(s["background"]))
+        self.background_colour.SetColour(wx.Colour(s["background_colour"]))
         self.floor.SetValue(s["floor"])
         self.stackup.SetValue(s["stackup_colors"])
         self.perspective.SetValue(s["perspective"])
@@ -667,8 +680,9 @@ class StudioWindow(wx.Frame):
             level.SetValue(int(s["lights"][key][0]))
             colour.SetColour(wx.Colour(s["lights"][key][1]))
         self.elevation.SetValue(int(s["lights"]["elevation"]))
-        for key in ("turn_size", "turn_frames"):
+        for key in ("turn_size", "turn_frames", "turn_style"):
             getattr(self, key).SetSelection(engine.CHOICES[key].index(s[key]))
+        self.turn_zoom.SetValue(round(s["turn_zoom"]))
         self.turn_seconds.SetValue(round(s["turn_seconds"]))
         self._match_presets()
 
@@ -677,7 +691,8 @@ class StudioWindow(wx.Frame):
         s["width"], s["height"] = self.width.GetValue(), self.height.GetValue()
         s["quality"] = QUALITIES[self.quality.GetSelection()][0]
         s["renderer"] = engine.CHOICES["renderer"][self.renderer.GetSelection()]
-        s["background"] = ["transparent", "opaque"][self.background.GetSelection()]
+        s["background"] = engine.CHOICES["background"][self.background.GetSelection()]
+        s["background_colour"] = self.background_colour.GetColour().GetAsString(wx.C2S_HTML_SYNTAX).lower()
         s["floor"] = self.floor.GetValue()
         s["stackup_colors"] = self.stackup.GetValue()
         s["perspective"] = self.perspective.GetValue()
@@ -688,7 +703,8 @@ class StudioWindow(wx.Frame):
         s["lights"] = {key: [level.GetValue(), colour.GetColour().GetAsString(wx.C2S_HTML_SYNTAX).lower()]
                        for key, (level, colour) in self.lights.items()}
         s["lights"]["elevation"] = self.elevation.GetValue()
-        for key in ("turn_size", "turn_frames"):
+        s["turn_zoom"] = self.turn_zoom.GetValue()
+        for key in ("turn_size", "turn_frames", "turn_style"):
             s[key] = engine.CHOICES[key][getattr(self, key).GetSelection()]
         s["turn_seconds"] = self.turn_seconds.GetValue()
 
@@ -703,6 +719,10 @@ class StudioWindow(wx.Frame):
         blender = s["renderer"] == "blender"
         self.floor.Enable(blender or s["quality"] != "user")  # KiCad ignores --floor there
         self.stackup.Enable(not blender)
+        self.background_colour.Enable(s["background"] == "colour")
+        self.turn_style.Enable(self.has_blender)
+        for item in (self.turn_zoom.slider, self.turn_zoom.text):
+            item.Enable(self.has_blender and s["turn_style"] == "cinematic")
         back = s["side"] == "bottom"
         self.sides.select(int(back))
         self.both_sides.SetLabel("Also render the %s, matching angle" % ("front" if back else "back"))
@@ -733,6 +753,11 @@ class StudioWindow(wx.Frame):
         elif self._pick_own("camera"):
             self.perspective.SetValue(self.s["perspective"])
         self._move_camera()
+
+    def _pick_style(self, _event):
+        if self.turn_style.GetSelection() == 1 and self.turn_seconds.GetValue() < CINEMATIC_SECONDS:
+            self.turn_seconds.SetValue(CINEMATIC_SECONDS)  # slow, or it does not look smooth
+        self._changed()
 
     def _pick_side(self, side):
         if side != self.s["side"]:
@@ -964,7 +989,7 @@ class StudioWindow(wx.Frame):
 
     def start_final(self, output):
         settings = dict(self.s)
-        if not output.lower().endswith(".png"):
+        if settings["background"] == "transparent" and not output.lower().endswith(".png"):
             settings["background"] = "opaque"  # JPEG has no transparency
         queue = [(settings, output)]
         if settings["both_sides"]:
@@ -992,7 +1017,7 @@ class StudioWindow(wx.Frame):
         self.start_turntable(output)
 
     def start_turntable(self, output):
-        settings, started = dict(self.s), time.time()
+        settings, started, text = dict(self.s), time.time(), ""
         if self.preview_job:
             self.preview_job.cancel()
         try:
@@ -1008,8 +1033,18 @@ class StudioWindow(wx.Frame):
         self.final_job = job
         self._busy(True)
         self.status.SetLabel(text)
-        self._thread(job, lambda _result, error: self._final_done([] if error else [output], started, error),
-                     self._progress)
+        first = []
+
+        def progress(percent):
+            self._progress(percent)
+            first.append((percent, time.time()))
+            done, passed = percent - first[0][0], time.time() - first[0][1]
+            if isinstance(job, engine.BlenderJob) and done >= 3 and not self.closed:
+                left = passed / done * (100 - percent) / 60
+                self.status.SetLabel("%s %s" % (text, "about %d min left" % round(left) if left >= 1.5 else
+                                                "about a minute left" if left > 0.5 else "almost done"))
+
+        self._thread(job, lambda _result, error: self._final_done([] if error else [output], started, error), progress)
 
     def _next_final(self, queue, saved, started):
         (settings, output), rest = queue[0], queue[1:]

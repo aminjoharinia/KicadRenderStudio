@@ -20,11 +20,18 @@ board_view = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(board_view)
 
 FPS = 24
+BLUR_FSTOP = 0.2
 LIGHT_DISTANCE = 13  # the board is 8 units long
 # Colours are linear light. The first two are the pins of KiCad's own 3D models.
 STEEL = (0.645, 0.638, 0.572), (0.778, 0.77, 0.626)
 GOLD_PIN = (0.709, 0.504, 0.21)
+FLOOR = (0.42, 0.44, 0.48)
 GOLD, SOLDER = (0.90, 0.50, 0.13), (0.80, 0.79, 0.76)
+
+
+def linear(value):
+    """The colour "#rrggbb" as linear light."""
+    return [(int(value[i:i + 2], 16) / 255) ** 2.2 for i in (1, 3, 5)]
 
 
 def bounds(obj):
@@ -174,22 +181,27 @@ def gild(own, material, board):
                 face.material_index = len(mesh.materials) - 1
 
 
-def add_camera(s, scene):
-    """The same camera as kicad-cli."""
+def place_camera(s, camera):
+    """The same view as kicad-cli."""
     aspect = s["width"] / s["height"]
     _, v = board_view.camera(s, (0, 0, 0), 1, aspect)
     view = Matrix([[v[col * 4 + row] for col in range(4)] for row in range(4)])
     to_glb = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
+    camera.matrix_world = (view @ to_glb).inverted()
+    distance = board_view.DISTANCE / max(board_view.MIN_ZOOM, s["zoom"] / 100)
+    camera.data.dof.focus_distance = distance  # the middle of the board
+    camera.data.ortho_scale = 2 * distance * board_view.HALF_VIEW
+
+
+def add_camera(s, scene):
     data = bpy.data.cameras.new("camera")
     camera = scene.camera = bpy.data.objects.new("camera", data)
     scene.collection.objects.link(camera)
-    camera.matrix_world = (view @ to_glb).inverted()
     data.sensor_fit, data.angle = "VERTICAL", math.radians(45)
     data.clip_start, data.clip_end = 0.1, 500
     if not s["perspective"]:
         data.type = "ORTHO"
-        distance = board_view.DISTANCE / max(board_view.MIN_ZOOM, s["zoom"] / 100)
-        data.ortho_scale = 2 * distance * board_view.HALF_VIEW
+    place_camera(s, camera)
     return camera
 
 
@@ -204,7 +216,7 @@ def add_lights(s, scene, eye):
         data = bpy.data.lights.new(name, "AREA")
         data.shape, data.size = "DISK", size
         data.energy = (math.pi * LIGHT_DISTANCE) ** 2 * level / 100 * share
-        data.color = [(int(colour[i:i + 2], 16) / 255) ** 2.2 for i in (1, 3, 5)]
+        data.color = linear(colour)
         light = bpy.data.objects.new(name, data)
         scene.collection.objects.link(light)
         direction = Vector(direction).normalized()
@@ -228,12 +240,12 @@ def add_lights(s, scene, eye):
     sky.inputs[0].default_value, sky.inputs[1].default_value = (0.75, 0.8, 0.9, 1), 0.3
 
 
-def add_floor(height, catcher):
+def add_floor(height, colour, catcher):
     bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, height))
     floor = bpy.context.object
     material = bpy.data.materials.new("floor")
     material.use_nodes = True
-    set_material(material, (0.42, 0.44, 0.48), roughness=0.55)
+    set_material(material, colour, roughness=0.55)
     floor.data.materials.append(material)
     floor.is_shadow_catcher = catcher
 
@@ -251,6 +263,7 @@ def use_gpu(scene):
             for device in settings.devices:
                 device.use = device.type == kind
             scene.cycles.device = "GPU"
+            scene.cycles.denoising_use_gpu = True  # off by default, and slower on the CPU
             return
 
 
@@ -270,7 +283,8 @@ def main(config, output):
     see_through = s["background"] == "transparent" and not movie
     render.film_transparent = see_through
     if not see_through or s["floor"]:
-        add_floor(lowest - 0.05 if eye.z >= 0 else highest + 0.05, see_through)
+        colour = linear(s["background_colour"]) if s["background"] == "colour" else FLOOR
+        add_floor(lowest - 0.05 if eye.z >= 0 else highest + 0.05, colour, see_through)
 
     use_gpu(scene)
     cycles.samples, cycles.use_adaptive_sampling, cycles.adaptive_threshold = s["samples"], True, 0.02
@@ -292,8 +306,16 @@ def main(config, output):
         render.fps, scene.frame_start, scene.frame_end = FPS, 1, frames
         spin.rotation_mode = "XYZ"
 
+        moving = s["turn_style"] == "cinematic"
+        if moving and s["perspective"]:
+            # The scene is much larger than a real board, so this is only a light blur.
+            camera.data.dof.use_dof, camera.data.dof.aperture_fstop = True, BLUR_FSTOP
+
         def turn(current, *_):
-            spin.rotation_euler.z = 2 * math.pi * (current.frame_current - 1) / frames
+            part = (current.frame_current - 1) / frames
+            spin.rotation_euler.z = 2 * math.pi * part
+            if moving:
+                place_camera(board_view.cinematic(s, part), camera)
 
         bpy.app.handlers.frame_change_pre.append(turn)
         if hasattr(image, "media_type"):  # Blender 5

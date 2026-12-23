@@ -1,4 +1,5 @@
 """Runs KiCad's own raytracer through kicad-cli, or Blender. Only crop_image needs wx."""
+import functools
 import glob
 import json
 import math
@@ -55,18 +56,21 @@ LIGHTING = {
 
 DEFAULTS = {
     "width": 3840, "height": 2160, "quality": "fast", "background": "transparent",
+    "background_colour": "#ffffff",
     "side": "top", "rotate_x": -45, "rotate_z": 45, "zoom": 65, "pan_x": 0, "pan_y": 0,
     "perspective": True, "floor": False, "stackup_colors": False,
     "preview_quality": "live", "both_sides": False,
     "renderer": "kicad", "turn_size": 640, "turn_frames": 36, "turn_seconds": 4,
+    "turn_style": "simple", "turn_zoom": 180,
     "lights": LIGHTING["Studio soft"],
 }
 
 # Values allowed for the settings that are a choice.
 CHOICES = {
-    "quality": ("fast", "high", "basic", "user"), "background": ("transparent", "opaque"),
+    "quality": ("fast", "high", "basic", "user"), "background": ("transparent", "opaque", "colour"),
     "side": ("top", "bottom"), "preview_quality": ("live", "fast", "basic", "image"),
     "renderer": ("kicad", "blender"), "turn_size": (480, 640, 960, 1280, 1920, 2560, 3840), "turn_frames": (24, 36, 72),
+    "turn_style": ("simple", "cinematic"),
 }
 
 # What the user's own presets of each kind keep.
@@ -94,7 +98,7 @@ HIGH = dict(FAST, raytrace_nrsamples_shadows=5, raytrace_nrsamples_reflections=3
 
 
 # How many rays per pixel Blender uses for a still picture. Movies use half.
-BLENDER_SAMPLES = {"basic": 32, "fast": 96, "user": 96, "high": 256}
+BLENDER_SAMPLES = {"basic": 48, "fast": 96, "user": 96, "high": 256}
 MOVIE_FPS = 24
 
 
@@ -132,14 +136,15 @@ def check_settings(s):
         elif isinstance(default, bool):
             if not isinstance(s[key], bool):
                 raise ValueError("bad %s: %r" % (key, s[key]))
-        elif key != "lights":
+        elif key not in ("lights", "background_colour"):
             numbers.append(s[key])
     if not all(type(n) in (int, float) and math.isfinite(n) for n in numbers):
         raise ValueError("bad number")
     if type(s["width"]) is not int or type(s["height"]) is not int:
         raise ValueError("bad size")
-    if not 1 <= s["turn_seconds"] <= 20:
-        raise ValueError("bad turntable time")
+    light_value((0, s["background_colour"]))  # checks the colour
+    if not 1 <= s["turn_seconds"] <= 60 or not 100 <= s["turn_zoom"] <= 300:
+        raise ValueError("bad turntable")
     build_args(s, "b.kicad_pcb", "o.png")  # checks the size limits and the colours
 
 
@@ -316,8 +321,11 @@ def padded(width, height):
     return ask_w, ask_h, ask_h / height
 
 
-def crop_image(source, output, width, height):
-    """Save the centre width x height of source as output (PNG or JPEG)."""
+def crop_image(source, output, width, height, colour=None):
+    """Save the centre width x height of source as output (PNG or JPEG).
+
+    With a colour, such as "#ffffff", the see-through parts are filled with it.
+    """
     import wx
 
     image = wx.Image(source)
@@ -325,10 +333,24 @@ def crop_image(source, output, width, height):
     if not image.IsOk() or left < 0 or top < 0:
         raise RenderError("KiCad returned an unexpected picture size.")
     image = image.GetSubImage(wx.Rect(left, top, width, height))
+    if colour and image.HasAlpha():
+        filled = wx.Image(width, height)
+        filled.SetRGB(wx.Rect(0, 0, width, height), *[int(colour[i:i + 2], 16) for i in (1, 3, 5)])
+        filled.Paste(image, 0, 0, wx.IMAGE_ALPHA_BLEND_COMPOSE)
+        if filled.HasAlpha():
+            filled.ClearAlpha()
+        image = filled
     image.SetOption(wx.IMAGE_OPTION_QUALITY, 95)
     jpeg = output.lower().endswith((".jpg", ".jpeg"))
     if not image.SaveFile(output, wx.BITMAP_TYPE_JPEG if jpeg else wx.BITMAP_TYPE_PNG):
         raise RenderError("Could not save " + output)
+
+
+def crop_for(s):
+    """crop_image for these settings. KiCad cannot draw a plain colour, so it is added here."""
+    if s["background"] == "colour":
+        return functools.partial(crop_image, colour=s["background_colour"])
+    return crop_image
 
 
 def flipped(s):
@@ -367,7 +389,8 @@ def build_args(s, board, output, size=None, quality=None):
     args = [
         "pcb", "render", "--output", output,
         "--width", str(width), "--height", str(height),
-        "--quality", "user" if uses_viewer_config(s, quality) else quality, "--background", s["background"],
+        "--quality", "user" if uses_viewer_config(s, quality) else quality, "--background",
+        "opaque" if s["background"] == "opaque" else "transparent",
         "--side", s["side"], "--rotate", rotate,
         "--zoom", "%.3f" % (float(s["zoom"]) / 100 / scale),
         "--light-top", light_value(lights["top"]),
@@ -391,7 +414,7 @@ class Job:
     """One render. run() blocks; cancel() may be called from any thread."""
 
     def __init__(self, settings, board, output, size=None, quality=None, cli=None, env=None,
-                 crop=crop_image):
+                 crop=None):
         self.output = output
         folder = os.path.dirname(os.path.abspath(output))
         ext = os.path.splitext(output)[1].lower()
@@ -405,7 +428,7 @@ class Job:
         self._raw = os.path.join(self._work, "raw.png")
         self._final = os.path.join(self._work, "final" + ext)
         self._size = size or (settings["width"], settings["height"])
-        self._crop = crop
+        self._crop = crop or crop_for(settings)
         try:
             self._args = [cli or find_cli()] + build_args(settings, board, self._raw, size, quality)
         except Exception:
@@ -456,7 +479,7 @@ class Job:
 class Turntable:
     """Renders one full turn of the board as an animated .gif or .png. Used like Job."""
 
-    def __init__(self, settings, board, output, cli=None, env=None, crop=crop_image):
+    def __init__(self, settings, board, output, cli=None, env=None, crop=None):
         self._ext = os.path.splitext(output)[1].lower()
         if self._ext not in (".gif", ".png"):
             raise ValueError("Save as .gif or .png.")

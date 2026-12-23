@@ -20,6 +20,10 @@ class Args(unittest.TestCase):
     def test_light_mixes_brightness_and_colour(self):
         self.assertEqual(engine.light_value((50, "#ff0000")), "0.500,0.000,0.000")
 
+    def test_background_colour_is_rendered_transparent(self):
+        for background, sent in (("transparent", "transparent"), ("opaque", "opaque"), ("colour", "transparent")):
+            self.assertEqual(self.value("--background", background=background), sent)
+
     def test_size_limits(self):
         with self.assertRaises(ValueError):
             self.value("--width", width=99999)
@@ -80,7 +84,8 @@ class Settings(unittest.TestCase):
             for bad in ("{", "[]", '{"width": "no"}', '{"lights": 3}', '{"lights": {"top": [1, "red"]}}',
                         '{"quality": "ultra"}', '{"background": "x"}', '{"side": "left"}',
                         '{"preview_quality": 1}', '{"floor": "no"}', '{"zoom": NaN}', '{"width": 100.5}',
-                        '{"turn_frames": 36.0}', '{"turn_size": 641}', '{"turn_seconds": 0}', '{"quality": []}', '{"lights": {"top": ["35", "#ffffff"]}}',
+                        '{"turn_style": "x"}', '{"turn_zoom": 50}', '{"turn_seconds": 61}',
+                        '{"background_colour": "red"}', '{"background_colour": 3}', '{"turn_frames": 36.0}', '{"turn_size": 641}', '{"turn_seconds": 0}', '{"quality": []}', '{"lights": {"top": ["35", "#ffffff"]}}',
                         '{"lights": {"elevation": null}}'):
                 with open(path, "w") as f:
                     f.write(bad)
@@ -257,6 +262,18 @@ class Camera(unittest.TestCase):
             self.assertLess(y, 0)
             self.assertAlmostEqual(y / x, -2)  # aspect 2:1
         self.assertLess(self.project((1, 0, 0), side="bottom")[0], 0)
+
+    def test_cinematic_move(self):
+        s = dict(engine.defaults(), zoom=60, turn_zoom=200)
+        view = lambda part, **changes: [gpu.cinematic(dict(s, **changes), part)[k] for k in ("zoom", "rotate_x")]
+        self.assertEqual(view(0), [60, -45])
+        for part, zoom, tilt in ((0.5, 120, -57), (1, 60, -45)):
+            self.assertAlmostEqual(view(part)[0], zoom)
+            self.assertAlmostEqual(view(part)[1], tilt)
+        # Slow at both ends, so that a loop has no jerk.
+        self.assertLess(view(0.01)[0] - 60, 0.1)
+        self.assertAlmostEqual(view(0.5, zoom=200)[0], 300)
+        self.assertEqual(view(0.5, rotate_x=-80)[1], -80)
 
 
 @unittest.skipIf(os.name == "nt", "uses a shell script")
