@@ -234,7 +234,7 @@ def find_cli():
             return name
     found = shutil.which("kicad-cli")
     if not found:
-        raise RenderError("kicad-cli was not found. Studio Render needs KiCad 9 or newer.")
+        raise RenderError("kicad-cli was not found. Render Studio needs KiCad 9 or newer.")
     return found
 
 

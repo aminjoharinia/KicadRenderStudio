@@ -6,7 +6,7 @@ import wx
 
 class StudioRender(pcbnew.ActionPlugin):
     def defaults(self):
-        self.name = "Studio Render"
+        self.name = "Render Studio"
         self.category = "Render"
         self.description = "Render the board at any size with camera and light controls"
         self.show_toolbar_button = True
@@ -18,7 +18,7 @@ class StudioRender(pcbnew.ActionPlugin):
 
         path = pcbnew.GetBoard().GetFileName()
         if not path or not os.path.isfile(path):
-            wx.MessageBox("Save the board first, then open Studio Render.", "Studio Render")
+            wx.MessageBox("Save the board first, then open Render Studio.", "Render Studio")
             return
         if self.window and self.window.board == path:
             self.window.launched()

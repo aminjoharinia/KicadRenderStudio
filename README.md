@@ -3,7 +3,7 @@
 A PCB Editor toolbar button that renders the board with KiCad's own raytracer at
 any size up to 8192 x 8192, with a live preview.
 
-![The Studio Render window: live preview of a board on the left, image, camera and light settings on the right](docs/screenshot.webp)
+![The Render Studio window: live preview of a board on the left, image, camera and light settings on the right](docs/screenshot.webp)
 
 https://github.com/user-attachments/assets/f5741155-de3a-4a5c-a5f6-647494519c76
 
@@ -40,7 +40,7 @@ Every option is explained in [All options](#all-options).
 Download `KicadRenderStudio-<version>.zip` from the
 [latest release](https://github.com/aminjoharinia/KicadRenderStudio/releases/latest) and keep
 it zipped. In KiCad's main window open **Plugin and Content Manager**, choose
-**Install from File...** and pick the ZIP. "Studio Render" is then in the PCB Editor's
+**Install from File...** and pick the ZIP. "Render Studio" is then in the PCB Editor's
 toolbar; if it is not, use **Tools > External Plugins > Refresh Plugins**.
 
 ### From the source code
@@ -77,14 +77,14 @@ Directory** opens it.
 | Linux (Flatpak) | `~/.var/app/org.kicad.KiCad/data/kicad/10.0/scripting/plugins` |
 
 Then, in the PCB Editor: **Tools > External Plugins > Refresh Plugins**. The plugin shows
-up as "Studio Render" in the toolbar.
+up as "Render Studio" in the toolbar.
 
 Tested on macOS. Windows and Linux use the same code paths for finding `kicad-cli` and
 OpenGL, but have not been tested yet; reports are welcome.
 
 ## How to use it
 
-1. Save the board, then click **Studio Render** in the PCB Editor's toolbar.
+1. Save the board, then click **Render Studio** in the PCB Editor's toolbar.
 2. Drag the board in the preview until it looks right.
 3. Choose the size, renderer and background in the **Image** card.
 4. Click **Render and save...** for a still picture, or **Save turntable...** for an animation or movie.
@@ -207,7 +207,7 @@ To make a movie like the one at the top: **Movie** Cinematic, **Seconds** 16, **
 ## Blender
 
 Blender is optional. Install version 5 from [blender.org](https://www.blender.org) in its usual place, and
-open Studio Render again. The plugin runs it in the background, with the same camera, lights and size.
+open Render Studio again. The plugin runs it in the background, with the same camera, lights and size.
 It uses the graphics card if Blender supports it.
 
 KiCad's 3D export has no real materials, so the plugin guesses metal and plastic from the colours. An

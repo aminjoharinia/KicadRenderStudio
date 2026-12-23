@@ -1,6 +1,6 @@
 {
     "$schema": "https://go.kicad.org/pcm/schemas/v2",
-    "name": "Studio Render",
+    "name": "Render Studio",
     "description": "Render the board at any size up to 8192 x 8192, with a live preview and camera and light controls",
     "description_full": "Adds a PCB Editor toolbar button that renders the board with KiCad's own raytracer at the size you type in, whatever the size of your screen.\n\n- Size presets from Full HD to 8K, or any custom size\n- Live preview: drag to orbit, move and zoom\n- Camera and lighting presets, with brightness and colour for each light\n- Front, back, or both in one go at a matching angle\n- Transparent background, floor with shadows, PNG or JPEG\n- Your own named presets for size, camera and lights\n- Turntable animation as GIF or animated PNG\n- Optional: realistic pictures and MP4 movies with Blender, if it is installed\n\nNeeds nothing besides KiCad. It renders the board as last saved.",
     "identifier": "com.github.aminjoharinia.KicadRenderStudio",

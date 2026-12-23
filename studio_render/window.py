@@ -397,7 +397,7 @@ class Preview(wx.Panel):
 class StudioWindow(wx.Frame):
     def __init__(self, parent, board_path, kicad_settings, change_count):
         """change_count() returns a number that KiCad raises with every change to the board."""
-        super().__init__(parent, title="Studio Render - " + os.path.basename(board_path),
+        super().__init__(parent, title="Render Studio - " + os.path.basename(board_path),
                          size=(1300, 900))
         self.board = board_path
         self.s = engine.load_settings()
@@ -657,7 +657,7 @@ class StudioWindow(wx.Frame):
         try:
             self.presets = engine.change_preset(kind, name, value)
         except OSError as error:
-            wx.MessageBox("Could not save the presets.\n\n%s" % error, "Studio Render", wx.ICON_ERROR, self)
+            wx.MessageBox("Could not save the presets.\n\n%s" % error, "Render Studio", wx.ICON_ERROR, self)
             return
         self._fill_pickers()
         self._match_presets()
@@ -1001,7 +1001,7 @@ class StudioWindow(wx.Frame):
             # The save dialog only asked about the first file.
             if os.path.exists(queue[1][1]) and wx.MessageBox(
                     "%s already exists. Replace it?" % os.path.basename(queue[1][1]),
-                    "Studio Render", wx.YES_NO | wx.ICON_QUESTION, self) != wx.YES:
+                    "Render Studio", wx.YES_NO | wx.ICON_QUESTION, self) != wx.YES:
                 return
         if self.preview_job:
             self.preview_job.cancel()
@@ -1090,7 +1090,7 @@ class StudioWindow(wx.Frame):
             self._idle_status()
             if saved:
                 self.status.SetLabel("Only %s was saved." % names)
-            wx.MessageBox(str(error), "Studio Render", wx.ICON_ERROR, self)
+            wx.MessageBox(str(error), "Render Studio", wx.ICON_ERROR, self)
         else:
             text = "Saved %s in %.1f s" % (names, time.time() - started)
             # The setting is read now, so it can still be changed during a long render.
