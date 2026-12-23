@@ -400,6 +400,10 @@ class StudioWindow(wx.Frame):
                          size=(1300, 900))
         self.board = board_path
         self.s = engine.load_settings()
+        self.presets = engine.load_presets()
+        self.has_blender = bool(engine.find_blender())
+        if not self.has_blender:
+            self.s["renderer"] = "kicad"
         self.s["preview_quality"] = "live"  # always opens like KiCad's 3D viewer
         self.live_failed = False
         self.temp = tempfile.mkdtemp(prefix="studio-render-")
@@ -464,7 +468,7 @@ class StudioWindow(wx.Frame):
             return card
 
         card = section("Image")
-        self.size = self._choice(card, "Size", [n for n, _, _ in engine.SIZES] + [CUSTOM], self._pick_size)
+        self.size = self._choice(card, "Size", [], self._pick_size, "size")
         row = wx.BoxSizer(wx.HORIZONTAL)
         self.width = wx.SpinCtrl(card, min=engine.MIN_SIZE, max=engine.MAX_SIZE, size=(90, -1))
         self.height = wx.SpinCtrl(card, min=engine.MIN_SIZE, max=engine.MAX_SIZE, size=(90, -1))
@@ -472,14 +476,17 @@ class StudioWindow(wx.Frame):
         row.Add(wx.StaticText(card, label="\u00d7"), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 8)
         row.Add(self.height, 1)
         self._row(card, "Pixels", row)
+        self.renderer = self._choice(card, "Renderer", ["KiCad", "Blender" if self.has_blender else "Blender (not installed)"])
+        self.renderer.Enable(self.has_blender)
         self.quality = self._choice(card, "Quality", [label for _, label in QUALITIES])
-        self.background = self._choice(card, "Background", ["Transparent", "KiCad gradient"])
+        self.background = self._choice(card, "Background", ["Transparent", "Filled"])
+        self.background.SetToolTip("KiCad fills it with a gradient, Blender with a studio floor")
         self.floor = self._check(card, "Floor with shadows (slower)")
         self.stackup = self._check(card, "Use board stackup colours")
         self.both_sides = self._check(card, "Also render the front, matching angle")
 
         card = section("Camera")
-        self.camera = self._choice(card, "View", list(engine.CAMERAS) + [CUSTOM], self._pick_camera)
+        self.camera = self._choice(card, "View", [], self._pick_camera, "camera")
         self.rotate_x = self._slider(card, "Tilt", -180, 180)
         self.rotate_z = self._slider(card, "Turn", -180, 180)
         self.zoom = self._slider(card, "Zoom %", 20, 300)
@@ -488,10 +495,24 @@ class StudioWindow(wx.Frame):
         self.perspective = self._check(card, "Perspective")
 
         card = section("Lights")
-        self.lighting = self._choice(card, "Setup", list(engine.LIGHTING) + [CUSTOM], self._pick_lighting)
+        self.lighting = self._choice(card, "Setup", [], self._pick_lighting, "lights")
         self.lights = {key: self._light(card, label) for key, label in
                        (("top", "Top"), ("side", "Sides"), ("camera", "Camera"), ("bottom", "Bottom"))}
         self.elevation = self._slider(card, "Side height", 0, 90, swatch=True)
+        self.pickers = {"size": (self.size, [n for n, _, _ in engine.SIZES]),
+                        "camera": (self.camera, list(engine.CAMERAS)),
+                        "lights": (self.lighting, list(engine.LIGHTING))}
+        self._fill_pickers()
+
+        card = section("Turntable")
+        self.turn_size = self._choice(card, "Longest side", ["%d pixels" % v for v in engine.CHOICES["turn_size"]])
+        self.turn_frames = self._choice(card, "Frames", [str(v) for v in engine.CHOICES["turn_frames"]])
+        self.turn_seconds = self._slider(card, "Seconds", 1, 20)
+        self.turntable = wx.Button(card, label="Save turntable...")
+        self.turntable.SetToolTip("One full turn of the board from this view: an animated GIF or PNG by KiCad,"
+                                  " or an MP4 movie by Blender with %d frames per second" % engine.MOVIE_FPS)
+        self.turntable.Bind(wx.EVT_BUTTON, self._save_turntable)
+        self._row(card, "", self.turntable)
         side.SetSizer(column)
         side.SetMinSize((410, -1))
 
@@ -533,10 +554,20 @@ class StudioWindow(wx.Frame):
         row.Add(item, 1, wx.ALIGN_CENTER_VERTICAL)
         card.body.Add(row, 0, wx.EXPAND | wx.BOTTOM, 6)
 
-    def _choice(self, card, label, names, handler=None):
+    def _choice(self, card, label, names, handler=None, presets=None):
+        """presets is the kind of the user's own presets that can be added to the list."""
         item = wx.Choice(card, choices=names)
         item.Bind(wx.EVT_CHOICE, handler or self._changed)
-        self._row(card, label, item)
+        if not presets:
+            self._row(card, label, item)
+            return item
+        more = wx.Button(card, label="\u2026", style=wx.BU_EXACTFIT)
+        more.SetToolTip("Save or delete your own presets")
+        more.Bind(wx.EVT_BUTTON, lambda e: self._preset_menu(presets, more))
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        row.Add(item, 1, wx.ALIGN_CENTER_VERTICAL)
+        row.Add(more, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
+        self._row(card, label, row)
         return item
 
     def _check(self, card, label):
@@ -560,6 +591,62 @@ class StudioWindow(wx.Frame):
         self._row(card, label, level.row)
         return level, colour
 
+    # ---- the user's own presets ----
+
+    def _fill_pickers(self):
+        for kind, (choice, built_in) in self.pickers.items():
+            choice.Set(built_in + sorted(self.presets[kind], key=str.casefold) + [CUSTOM])
+
+    def _own_preset(self, kind):
+        """The name of the user's preset that matches the current values, or None."""
+        value = engine.preset_value(kind, self.s)
+        return next((n for n, v in self.presets[kind].items() if v == value), None)
+
+    def _pick_own(self, kind):
+        value = self.presets[kind].get(self.pickers[kind][0].GetStringSelection())
+        if value:
+            self.s.update(engine.preset_value(kind, value))
+        return bool(value)
+
+    def _preset_menu(self, kind, button):
+        menu = wx.Menu()
+        save = menu.Append(wx.ID_ANY, "Save as preset...")
+        menu.Bind(wx.EVT_MENU, lambda e: wx.CallAfter(self._ask_preset, kind), save)
+        name = self._own_preset(kind)
+        if name:
+            delete = menu.Append(wx.ID_ANY, 'Delete "%s"' % name.replace("&", "&&"))
+            menu.Bind(wx.EVT_MENU, lambda e: wx.CallAfter(self._change_preset, kind, name), delete)
+        button.PopupMenu(menu, 0, button.GetSize().y)
+        menu.Destroy()
+
+    def _ask_preset(self, kind):
+        self._read_controls()
+        title = "Save %s preset" % kind
+        with wx.TextEntryDialog(self, "Name", title, self._own_preset(kind) or "") as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            name = dialog.GetValue().strip()
+        if not name:
+            return
+        if name.casefold() in [n.casefold() for n in self.pickers[kind][1] + [CUSTOM]]:
+            wx.MessageBox('"%s" is a built-in name. Choose another one.' % name, title,
+                          wx.ICON_INFORMATION, self)
+            return
+        if name.casefold() in [n.casefold() for n in self.presets[kind]] and wx.MessageBox(
+                '"%s" already exists. Replace it?' % name, title,
+                wx.YES_NO | wx.ICON_QUESTION, self) != wx.YES:
+            return
+        self._change_preset(kind, name, engine.preset_value(kind, self.s))
+
+    def _change_preset(self, kind, name, value=None):
+        try:
+            self.presets = engine.change_preset(kind, name, value)
+        except OSError as error:
+            wx.MessageBox("Could not save the presets.\n\n%s" % error, "Studio Render", wx.ICON_ERROR, self)
+            return
+        self._fill_pickers()
+        self._match_presets()
+
     # ---- settings <-> controls ----
 
     def _show_settings(self):
@@ -567,6 +654,7 @@ class StudioWindow(wx.Frame):
         self.width.SetValue(s["width"])
         self.height.SetValue(s["height"])
         self.quality.SetSelection([key for key, _ in QUALITIES].index(s["quality"]))
+        self.renderer.SetSelection(engine.CHOICES["renderer"].index(s["renderer"]))
         self.background.SetSelection(["transparent", "opaque"].index(s["background"]))
         self.floor.SetValue(s["floor"])
         self.stackup.SetValue(s["stackup_colors"])
@@ -579,12 +667,16 @@ class StudioWindow(wx.Frame):
             level.SetValue(int(s["lights"][key][0]))
             colour.SetColour(wx.Colour(s["lights"][key][1]))
         self.elevation.SetValue(int(s["lights"]["elevation"]))
+        for key in ("turn_size", "turn_frames"):
+            getattr(self, key).SetSelection(engine.CHOICES[key].index(s[key]))
+        self.turn_seconds.SetValue(round(s["turn_seconds"]))
         self._match_presets()
 
     def _read_controls(self):
         s = self.s
         s["width"], s["height"] = self.width.GetValue(), self.height.GetValue()
         s["quality"] = QUALITIES[self.quality.GetSelection()][0]
+        s["renderer"] = engine.CHOICES["renderer"][self.renderer.GetSelection()]
         s["background"] = ["transparent", "opaque"][self.background.GetSelection()]
         s["floor"] = self.floor.GetValue()
         s["stackup_colors"] = self.stackup.GetValue()
@@ -596,6 +688,9 @@ class StudioWindow(wx.Frame):
         s["lights"] = {key: [level.GetValue(), colour.GetColour().GetAsString(wx.C2S_HTML_SYNTAX).lower()]
                        for key, (level, colour) in self.lights.items()}
         s["lights"]["elevation"] = self.elevation.GetValue()
+        for key in ("turn_size", "turn_frames"):
+            s[key] = engine.CHOICES[key][getattr(self, key).GetSelection()]
+        s["turn_seconds"] = self.turn_seconds.GetValue()
 
     def _match_presets(self):
         """Select the preset names that match the current values, else Custom."""
@@ -605,15 +700,16 @@ class StudioWindow(wx.Frame):
         camera = next((n for n, v in engine.CAMERAS.items() if v == view), CUSTOM)
         lights = {k: tuple(v) if k != "elevation" else v for k, v in s["lights"].items()}
         lighting = next((n for n, v in engine.LIGHTING.items() if v == lights), CUSTOM)
-        self.floor.Enable(s["quality"] != "user")  # KiCad ignores --floor there
+        blender = s["renderer"] == "blender"
+        self.floor.Enable(blender or s["quality"] != "user")  # KiCad ignores --floor there
+        self.stackup.Enable(not blender)
         back = s["side"] == "bottom"
         self.sides.select(int(back))
         self.both_sides.SetLabel("Also render the %s, matching angle" % ("front" if back else "back"))
         self.size_label.SetLabel("%d \u00d7 %d" % (s["width"], s["height"]))
         self.size_label.GetParent().Layout()
-        self.size.SetStringSelection(size)
-        self.camera.SetStringSelection(camera)
-        self.lighting.SetStringSelection(lighting)
+        for kind, name in (("size", size), ("camera", camera), ("lights", lighting)):
+            self.pickers[kind][0].SetStringSelection(self._own_preset(kind) or name)
 
     def _changed(self, _event=None):
         before = [self.s[key] for key in LIVE_KEYS]
@@ -624,6 +720,7 @@ class StudioWindow(wx.Frame):
         self.timer.StartOnce(PREVIEW_DELAY_MS)
 
     def _pick_size(self, _event):
+        self._pick_own("size")
         for name, width, height in engine.SIZES:
             if name == self.size.GetStringSelection():
                 self.s["width"], self.s["height"] = width, height
@@ -633,6 +730,8 @@ class StudioWindow(wx.Frame):
         view = engine.CAMERAS.get(self.camera.GetStringSelection())
         if view:
             self.s["side"], self.s["rotate_x"], self.s["rotate_z"] = view
+        elif self._pick_own("camera"):
+            self.perspective.SetValue(self.s["perspective"])
         self._move_camera()
 
     def _pick_side(self, side):
@@ -644,6 +743,7 @@ class StudioWindow(wx.Frame):
         lights = engine.LIGHTING.get(self.lighting.GetStringSelection())
         if lights:
             self.s["lights"] = dict(lights)
+        if lights or self._pick_own("lights"):
             self.preview.move_camera(self.s)
         self._refresh()
 
@@ -878,11 +978,47 @@ class StudioWindow(wx.Frame):
             self.preview_job.cancel()
         self._next_final(queue, [], time.time())
 
+    def _save_turntable(self, _event):
+        self._read_controls()
+        name = os.path.splitext(os.path.basename(self.board))[0]
+        kinds = "Animated GIF, 256 colours (*.gif)|*.gif|Animated PNG, best quality (*.png)|*.png"
+        if self.has_blender:
+            kinds += "|MP4 movie, rendered in Blender (*.mp4)|*.mp4"
+        with wx.FileDialog(self, "Save turntable", os.path.dirname(self.board), name + "-turntable.gif", kinds,
+                           wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            output = dialog.GetPath()
+        self.start_turntable(output)
+
+    def start_turntable(self, output):
+        settings, started = dict(self.s), time.time()
+        if self.preview_job:
+            self.preview_job.cancel()
+        try:
+            if output.lower().endswith(".mp4"):
+                job = engine.BlenderJob(settings, self.board, output, env=self.env)
+                text = "Rendering a movie of %d x %d in Blender..." % job.size
+            else:
+                job = engine.Turntable(settings, self.board, output, env=self._env(settings))
+                text = "Rendering a turntable, %d frames of %d x %d..." % (settings["turn_frames"], *job.size)
+        except (engine.RenderError, ValueError) as error:
+            self._final_done([], started, error)
+            return
+        self.final_job = job
+        self._busy(True)
+        self.status.SetLabel(text)
+        self._thread(job, lambda _result, error: self._final_done([] if error else [output], started, error),
+                     self._progress)
+
     def _next_final(self, queue, saved, started):
         (settings, output), rest = queue[0], queue[1:]
         total = len(saved) + len(queue)
         try:
-            job = engine.Job(settings, self.board, output, env=self._env(settings))
+            if settings["renderer"] == "blender":
+                job = engine.BlenderJob(settings, self.board, output, env=self.env)
+            else:
+                job = engine.Job(settings, self.board, output, env=self._env(settings))
         except (engine.RenderError, ValueError) as error:
             self._final_done(saved, started, error)
             return
@@ -890,7 +1026,8 @@ class StudioWindow(wx.Frame):
         self._busy(True)
         self.gauge.SetValue(100 * len(saved) // total)
         count = " (%d of %d)" % (len(saved) + 1, total) if total > 1 else ""
-        self.status.SetLabel("Rendering %d x %d%s..." % (settings["width"], settings["height"], count))
+        place = " in Blender" if settings["renderer"] == "blender" else ""
+        self.status.SetLabel("Rendering %d x %d%s%s..." % (settings["width"], settings["height"], place, count))
 
         def done(_result, error):
             if not error and rest:
@@ -939,6 +1076,7 @@ class StudioWindow(wx.Frame):
         self.gauge.SetValue(0)
         self.cancel.Show(busy)
         self.render.Enable(not busy)
+        self.turntable.Enable(not busy)
         self.render.GetParent().Layout()
 
     def _idle_status(self):

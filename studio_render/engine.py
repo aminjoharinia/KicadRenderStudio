@@ -1,4 +1,5 @@
-"""Runs KiCad's own raytracer through kicad-cli. Only crop_image needs wx."""
+"""Runs KiCad's own raytracer through kicad-cli, or Blender. Only crop_image needs wx."""
+import glob
 import json
 import math
 import os
@@ -8,6 +9,12 @@ import subprocess
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
+
+try:
+    from . import animation
+except ImportError:  # the tests import this file alone
+    import animation
 
 SIZES = [
     ("Full HD  1920 x 1080", 1920, 1080),
@@ -51,6 +58,7 @@ DEFAULTS = {
     "side": "top", "rotate_x": -45, "rotate_z": 45, "zoom": 65, "pan_x": 0, "pan_y": 0,
     "perspective": True, "floor": False, "stackup_colors": False,
     "preview_quality": "live", "both_sides": False,
+    "renderer": "kicad", "turn_size": 640, "turn_frames": 36, "turn_seconds": 4,
     "lights": LIGHTING["Studio soft"],
 }
 
@@ -58,6 +66,14 @@ DEFAULTS = {
 CHOICES = {
     "quality": ("fast", "high", "basic", "user"), "background": ("transparent", "opaque"),
     "side": ("top", "bottom"), "preview_quality": ("live", "fast", "basic", "image"),
+    "renderer": ("kicad", "blender"), "turn_size": (480, 640, 960, 1280, 1920, 2560, 3840), "turn_frames": (24, 36, 72),
+}
+
+# What the user's own presets of each kind keep.
+PRESET_KEYS = {
+    "size": ("width", "height"),
+    "camera": ("side", "rotate_x", "rotate_z", "zoom", "pan_x", "pan_y", "perspective"),
+    "lights": ("lights",),
 }
 
 
@@ -75,6 +91,11 @@ FAST = {
 HIGH = dict(FAST, raytrace_nrsamples_shadows=5, raytrace_nrsamples_reflections=3,
             raytrace_nrsamples_refractions=3, raytrace_recursivelevel_reflections=3,
             raytrace_recursivelevel_refractions=7)
+
+
+# How many rays per pixel Blender uses for a still picture. Movies use half.
+BLENDER_SAMPLES = {"basic": 32, "fast": 96, "user": 96, "high": 256}
+MOVIE_FPS = 24
 
 
 class RenderError(Exception):
@@ -106,7 +127,7 @@ def check_settings(s):
     numbers = [lights["elevation"]] + [lights[key][0] for key in ("top", "side", "camera", "bottom")]
     for key, default in DEFAULTS.items():
         if key in CHOICES:
-            if s[key] not in CHOICES[key]:
+            if type(s[key]) is not type(default) or s[key] not in CHOICES[key]:
                 raise ValueError("bad %s: %r" % (key, s[key]))
         elif isinstance(default, bool):
             if not isinstance(s[key], bool):
@@ -117,6 +138,8 @@ def check_settings(s):
         raise ValueError("bad number")
     if type(s["width"]) is not int or type(s["height"]) is not int:
         raise ValueError("bad size")
+    if not 1 <= s["turn_seconds"] <= 20:
+        raise ValueError("bad turntable time")
     build_args(s, "b.kicad_pcb", "o.png")  # checks the size limits and the colours
 
 
@@ -140,6 +163,56 @@ def save_settings(settings, path=None):
         json.dump(settings, f, indent=2)
 
 
+def presets_path():
+    return os.path.join(os.path.dirname(settings_path()), "presets.json")
+
+
+def preset_value(kind, s):
+    """What a preset of this kind keeps from s, in the form it has in the file."""
+    value = {key: s[key] for key in PRESET_KEYS[kind]}
+    if kind == "camera":  # drags give fractions, which the controls round away later
+        value = {k: round(v) if type(v) is float else v for k, v in value.items()}
+    return json.loads(json.dumps(value))
+
+
+def load_presets(path=None):
+    """{kind: {name: value}}, without the entries that cannot be used."""
+    result = {kind: {} for kind in PRESET_KEYS}
+    try:
+        with open(path or presets_path(), encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return result
+    for kind, found in result.items():
+        entries = saved.get(kind) if isinstance(saved, dict) else None
+        for name, value in entries.items() if isinstance(entries, dict) else ():
+            try:
+                merged = dict(defaults(), **{key: value[key] for key in PRESET_KEYS[kind]})
+                check_settings(merged)
+                found[name] = preset_value(kind, merged)
+            except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+                pass
+    return result
+
+
+def change_preset(kind, name, value=None, path=None):
+    """Save a preset, or delete it without a value. Returns all presets.
+
+    Reads the file again first, as another KiCad may have changed it. Names that differ
+    only in case are the same preset, because wx.Choice cannot tell them apart.
+    """
+    path = path or presets_path()
+    presets = load_presets(path)
+    presets[kind] = {k: v for k, v in presets[kind].items() if k.casefold() != name.casefold()}
+    if value is not None:
+        presets[kind][name] = value
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w", encoding="utf-8") as f:
+        json.dump(presets, f, indent=2, ensure_ascii=False)
+    os.replace(path + ".new", path)
+    return presets
+
+
 def find_cli():
     names = []
     if sys.platform == "darwin":
@@ -158,6 +231,32 @@ def find_cli():
     if not found:
         raise RenderError("kicad-cli was not found. Studio Render needs KiCad 9 or newer.")
     return found
+
+
+def find_blender():
+    """Blender's program file, or None."""
+    if sys.platform == "darwin":
+        patterns = [os.path.join(folder, "Blender*.app/Contents/MacOS/Blender")
+                    for folder in ("/Applications", os.path.expanduser("~/Applications"))]
+    elif os.name == "nt":
+        patterns = [os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"),
+                                 "Blender Foundation", "Blender *", "blender.exe")]
+    else:
+        patterns = []
+    version = lambda path: [int(n) for n in re.findall(r"\d+", path)]
+    for pattern in patterns:
+        found = [p for p in glob.glob(pattern) if os.path.isfile(p)]
+        if found:
+            return max(found, key=version)
+    return shutil.which("blender")
+
+
+def own_config(env, folder):
+    """A copy of an environment from private_config, for a kicad-cli that runs beside others."""
+    if not env:
+        return env
+    shutil.copytree(env["KICAD_CONFIG_HOME"], folder)
+    return dict(env, KICAD_CONFIG_HOME=folder)
 
 
 def private_config(source, folder):
@@ -354,6 +453,96 @@ class Job:
             shutil.rmtree(self._work, ignore_errors=True)
 
 
+class Turntable:
+    """Renders one full turn of the board as an animated .gif or .png. Used like Job."""
+
+    def __init__(self, settings, board, output, cli=None, env=None, crop=crop_image):
+        self._ext = os.path.splitext(output)[1].lower()
+        if self._ext not in (".gif", ".png"):
+            raise ValueError("Save as .gif or .png.")
+        folder = os.path.dirname(os.path.abspath(output))
+        if not os.path.isdir(folder):
+            raise RenderError("Folder does not exist: " + folder)
+        self._settings, self._board, self.output = settings, board, output
+        self._cli, self._env, self._crop = cli or find_cli(), env, crop
+        self._folder = folder
+        self.size = preview_size(settings["width"], settings["height"],
+                                 settings["turn_size"], settings["turn_size"])
+        self._lock = threading.Lock()
+        self._jobs, self._cancelled, self._stopped = set(), False, False
+
+    def cancel(self):
+        self._cancelled = True
+        self._stop()
+
+    def _stop(self):
+        with self._lock:
+            self._stopped = True
+            for job in self._jobs:
+                job.cancel()
+
+    def run(self, progress=None):
+        count = self._settings["turn_frames"]
+        work = tempfile.mkdtemp(prefix=".studio-render-", dir=self._folder)
+        paths = [os.path.join(work, "%03d.png" % n) for n in range(count)]
+        # KiCad uses one core while it loads the board, so a few at a time are much faster.
+        workers = min(3, max(1, (os.cpu_count() or 1) // 3))
+        share = 60 if self._ext == ".gif" else 100  # percent of the time spent on rendering
+        done = []
+
+        def render(worker):
+            env = own_config(self._env, os.path.join(work, "config-%d" % worker))
+            for n in range(worker, count, workers):
+                turned = dict(self._settings, rotate_z=self._settings["rotate_z"] + 360 * n / count)
+                with self._lock:
+                    if self._stopped:
+                        raise Cancelled()
+                    job = Job(turned, self._board, paths[n], size=self.size, cli=self._cli,
+                              env=env, crop=self._crop)
+                    self._jobs.add(job)
+                try:
+                    job.run()
+                finally:
+                    with self._lock:
+                        self._jobs.discard(job)
+                done.append(n)
+                if progress:
+                    progress(share * len(done) // count)
+
+        def guarded(worker):
+            try:
+                render(worker)
+            except Exception as error:
+                self._stop()  # the other workers need not finish
+                return error
+
+        def encoded(frames):
+            if self._cancelled:
+                raise Cancelled()
+            if progress:
+                progress(share + (100 - share) * frames // count)
+
+        try:
+            with ThreadPoolExecutor(workers) as pool:
+                errors = [e for e in pool.map(guarded, range(workers)) if e]
+            if self._cancelled:
+                raise Cancelled()
+            if errors:
+                raise next((e for e in errors if not isinstance(e, Cancelled)), errors[0])
+            final = os.path.join(work, "final" + self._ext)
+            delay = round(self._settings["turn_seconds"] * 1000 / count)
+            if self._ext == ".gif":
+                animation.write_gif(paths, final, delay, encoded)
+            else:
+                animation.write_apng(paths, final, delay)
+            if self._cancelled:
+                raise Cancelled()
+            os.replace(final, self.output)
+            return self.output
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+
 class MeshExport:
     """Exports the board as a GLB file for gpu.Mesh. run() blocks; cancel() from any thread."""
 
@@ -385,3 +574,82 @@ class MeshExport:
         if code or not os.path.isfile(self._output):
             raise RenderError("KiCad could not export the board in 3D.")
         return self._output
+
+
+class BlenderJob:
+    """Renders a still picture, or one turn of the board as an .mp4, in Blender. Used like Job."""
+
+    def __init__(self, settings, board, output, env=None, cli=None, blender=None):
+        ext = os.path.splitext(output)[1].lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".mp4"):
+            raise ValueError("Save as .png, .jpg or .mp4.")
+        self._folder = os.path.dirname(os.path.abspath(output))
+        if not os.path.isdir(self._folder):
+            raise RenderError("Folder does not exist: " + self._folder)
+        self._blender = blender or find_blender()
+        if not self._blender:
+            raise RenderError("Blender was not found. It is free at blender.org.")
+        self._cli, self._env, self._board = cli or find_cli(), env, board
+        self.output, self._ext = output, ext
+        self.size = settings["width"], settings["height"]
+        self._scene = dict(settings, board=os.path.abspath(board), samples=BLENDER_SAMPLES[settings["quality"]])
+        if ext == ".mp4":
+            # The video format only allows even sizes.
+            self.size = tuple(max(2, v // 2 * 2) for v in preview_size(
+                *self.size, settings["turn_size"], settings["turn_size"]))
+            self._scene.update(frames=round(settings["turn_seconds"] * MOVIE_FPS),
+                               samples=self._scene["samples"] // 2)
+        self._scene.update(width=self.size[0], height=self.size[1])
+        self._lock = threading.Lock()
+        self._export = self._process = None
+        self._cancelled = False
+
+    def cancel(self):
+        with self._lock:
+            self._cancelled = True
+            if self._export:
+                self._export.cancel()
+            if self._process and self._process.poll() is None:
+                self._process.kill()
+
+    def run(self, progress=None):
+        flags = {"creationflags": 0x08000000} if os.name == "nt" else {}
+        work, log = tempfile.mkdtemp(prefix=".studio-render-", dir=self._folder), []
+        try:
+            glb, final = os.path.join(work, "board.glb"), os.path.join(work, "final" + self._ext)
+            export = MeshExport(self._board, glb, own_config(self._env, os.path.join(work, "config")), self._cli)
+            with self._lock:
+                if self._cancelled:
+                    raise Cancelled()
+                self._export = export
+            export.run()
+            config = os.path.join(work, "scene.json")
+            with open(config, "w", encoding="utf-8") as f:
+                json.dump(dict(self._scene, glb=glb), f)
+            # KiCad's own Python settings must not reach Blender's Python.
+            env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender_scene.py")
+            with self._lock:
+                if self._cancelled:
+                    raise Cancelled()
+                self._process = subprocess.Popen(
+                    [self._blender, "--background", "--factory-startup", "--python-exit-code", "3",
+                     "--python", script, "--", config, final],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, encoding="utf-8", errors="replace", env=env, **flags)
+            with self._process.stdout as lines:
+                for line in lines:
+                    match = re.match(r"Rendering:\s*(\d+)\s*%", line)
+                    if match and progress:
+                        progress(int(match.group(1)))
+                    elif line.strip():
+                        log = (log + [line.rstrip()])[-6:]
+            code = self._process.wait()
+            if self._cancelled:
+                raise Cancelled()
+            if code or not os.path.isfile(final):
+                raise RenderError("Blender could not render the board.\n\n" + "\n".join(log))
+            os.replace(final, self.output)
+            return self.output
+        finally:
+            shutil.rmtree(work, ignore_errors=True)

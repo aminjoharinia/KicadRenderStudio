@@ -12,7 +12,7 @@ class Package(unittest.TestCase):
     def test_layout_is_what_kicad_asks_for(self):
         with zipfile.ZipFile(self.zip) as package:
             self.assertEqual(sorted(package.namelist()), [
-                "metadata.json", "plugins/__init__.py", "plugins/engine.py", "plugins/gpu.py",
+                "metadata.json", "plugins/__init__.py", "plugins/animation.py", "plugins/blender_scene.py", "plugins/engine.py", "plugins/gpu.py",
                 "plugins/icon.png", "plugins/window.py", "resources/icon.png"])
             for name, size in (("resources/icon.png", 64), ("plugins/icon.png", 24)):
                 header = package.read(name)[16:24]
