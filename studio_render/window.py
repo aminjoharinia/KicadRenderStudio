@@ -291,6 +291,7 @@ class Preview(wx.Panel):
         self.live.SetSize(self.picture_rect(settings["width"], settings["height"]))
         self.live.settings = dict(settings)
         self._settled = False
+        self.message = ""  # such as "Loading the live view..."
         self.live.Show()
         self.live.Refresh(False)
         self.Refresh()
