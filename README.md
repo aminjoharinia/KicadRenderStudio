@@ -5,6 +5,11 @@ any size up to 8192 x 8192, with a live preview.
 
 ![The Studio Render window: live preview of a board on the left, image, camera and light settings on the right](docs/screenshot.webp)
 
+[![A cinematic turntable made with the plugin and Blender](docs/cinematic.gif)](docs/cinematic.mp4)
+
+A cinematic turntable of a real board, made with this plugin and Blender. Click it for the
+[full movie](docs/cinematic.mp4) (1280 x 720, 16 seconds).
+
 No need to change your screen resolution or stretch the 3D viewer across a big monitor
 to get a sharp picture: KiCad's own "Export Current View" saves only as many pixels as
 the window has, while this renders at the size you type in, even on a small laptop screen.
@@ -19,13 +24,16 @@ the window has, while this renders at the size you type in, even on a small lapt
 - Transparent background or any colour, floor with shadows, PNG or JPEG
 - Your own named presets for size, camera and lights: the **…** button beside each list
 - Turntable: one full turn of the board as an animated GIF or PNG
-- With [Blender](https://www.blender.org) installed: more realistic pictures, and MP4 movies of the turntable
+- With [Blender](https://www.blender.org) installed: more realistic pictures, and MP4 movies with an
+  optional cinematic camera
+
+Every option is explained in [All options](#all-options).
 
 ## Requirements
 
 - KiCad 9 or 10, on macOS, Windows or Linux
-- Optional: Blender 5, for Blender pictures and MP4 movies
 - Nothing else: it uses the Python, wxPython and `kicad-cli` that come with KiCad
+- Optional: Blender 5, for Blender pictures and MP4 movies. Tested with Blender 5.3 on macOS
 
 ## Install
 
@@ -74,9 +82,140 @@ up as "Studio Render" in the toolbar.
 Tested on macOS. Windows and Linux use the same code paths for finding `kicad-cli` and
 OpenGL, but have not been tested yet; reports are welcome.
 
+## How to use it
+
+1. Save the board, then click **Studio Render** in the PCB Editor's toolbar.
+2. Drag the board in the preview until it looks right.
+3. Choose the size, renderer and background in the **Image** card.
+4. Click **Render and save...** for a still picture, or **Save turntable...** for an animation or movie.
+
+The picture is saved wherever you choose, next to the board file by default. While it renders you can
+follow the progress and press **Cancel**; a cancelled render never damages an existing file.
+All settings are remembered for the next time. **Reset** brings back the defaults, and keeps your presets.
+
+![The same board rendered in Blender, on the studio floor](docs/blender.webp)
+
+## All options
+
+### Preview
+
+| Option | What it does |
+| --- | --- |
+| Left drag | Turns and tilts the board |
+| Middle or right drag | Moves the board in the picture |
+| Scroll | Zooms |
+| **Front / Back** | Shows the other side of the board from the matching angle |
+| **Live, like KiCad** | The default. A fast picture drawn by the graphics card, without shadows and reflections |
+| **Fast preview**, **Draft preview** | Replaces the live view by a raytraced picture each time you stop moving |
+| **Image quality** | The same, with the quality chosen for the image |
+
+The preview is always made by KiCad, also when Blender is the renderer. The framing is the same, but
+Blender's colours, shadows and floor only show in the saved picture. For a quick look at those, render
+a small size with **Draft** quality.
+
+### Image
+
+| Option | What it does |
+| --- | --- |
+| **Size** | Ready-made sizes: Full HD, 4K, 8K, four squares and a portrait |
+| **Pixels** | Any width and height from 64 to 8192 |
+| **Renderer** | **KiCad**: quick, looks like the 3D viewer. **Blender**: realistic light and materials, if [Blender](#blender) is installed |
+| **Quality** | See the next table |
+| **Background** | **Transparent** (PNG only; a JPEG is filled instead), **Filled**, or **Colour** with the colour box beside it |
+| **Floor with shadows** | A floor below the board that catches its shadow. Much slower in KiCad |
+| **Use board stackup colours** | Uses the solder mask and other colours from Board Setup. KiCad renderer only |
+| **Also render the back** (or front) | Saves a second picture of the other side at the matching angle, as `name-back.png` or `name-front.png` |
+
+| Quality | KiCad | Blender, rays per pixel (still / movie) |
+| --- | --- | --- |
+| **Draft** | KiCad's basic quality | 48 / 24 |
+| **Fast** | All effects, with fewer rays. The default | 96 / 48 |
+| **High** | All effects, with more rays | 256 / 128 |
+| **Same as 3D viewer** | The raytracing options set in KiCad's 3D viewer. The floor is set there too | 96 / 48 |
+
+| Background | KiCad | Blender |
+| --- | --- | --- |
+| **Transparent** | See-through | See-through. With the floor option, only the shadow is added |
+| **Filled** | KiCad's blue-grey gradient | A grey studio floor with shadows |
+| **Colour** | Exactly your colour | A studio floor in your colour, which the lights make lighter or darker |
+
+### Camera
+
+| Option | What it does |
+| --- | --- |
+| **View** | Ready-made views: isometric from two corners, top, top tilted, a low hero shot, bottom, bottom tilted |
+| **Tilt** | 0 looks straight at the board; towards -90 the camera gets lower |
+| **Turn** | Turns the board, from -180 to 180 degrees |
+| **Zoom %** | 20 to 300 |
+| **Left / right**, **Up / down** | Moves the board in the picture |
+| **Perspective** | On: near parts look larger, as in a photo. Off: a technical view without vanishing points |
+
+### Lights
+
+| Option | What it does |
+| --- | --- |
+| **Setup** | Ready-made lighting: Studio soft, Dramatic, Warm, Cool, Flat |
+| **Top**, **Bottom** | Light from straight above and below the board |
+| **Sides** | Four lights around the board. More of this and less **Top** gives stronger shapes |
+| **Camera** | Light from where you look. Fills dark areas, but makes the picture flatter |
+| **Side height** | 0 is level with the board, for long shadows; 90 is straight above |
+
+Each light has a brightness from 0 to 100, and a colour box beside it.
+
+### Your own presets
+
+The **…** button beside **Size**, **View** and **Setup** saves the current values under a name, or deletes
+the preset you have selected. Your presets are in the same list as the ready-made ones. A **View** preset
+keeps the side, tilt, turn, zoom, position and perspective; a **Setup** preset keeps all lights.
+
+They are stored in `presets.json`, which you can copy to another computer:
+
+| System | Folder |
+| --- | --- |
+| macOS | `~/Library/Application Support/kicad-studio-render` |
+| Windows | `%APPDATA%\kicad-studio-render` |
+| Linux | `~/.config/kicad-studio-render` |
+
+### Turntable
+
+One full turn of the board, starting from the current view, with the lights, quality and background you
+chose. The corners swing outwards as the board turns, so leave some room around it.
+
+| Option | What it does |
+| --- | --- |
+| **Longest side** | 480 to 3840 pixels. The shape follows the size in the **Image** card |
+| **Frames** | GIF and PNG only: 24, 36 or 72 pictures for the turn. More is smoother |
+| **Seconds** | The time for one turn, 1 to 60. More is slower and calmer |
+| **Movie** | MP4 only: **Simple turn**, or **Cinematic, zooms in and out** |
+| **Zoom in %** | Cinematic only: how close the camera gets. 100 is no zoom, 180 the default |
+| **Save turntable...** | Asks for the file. The type you choose there decides the format: |
+
+| Format | Made by | Quality |
+| --- | --- | --- |
+| GIF (`.gif`) | KiCad | 256 colours with some grain, hard transparent edges. Works everywhere |
+| Animated PNG (`.png`) | KiCad | The same as a still picture, with smooth transparent edges. Larger; some apps show only the first frame |
+| MP4 movie (`.mp4`) | Blender | Realistic, 24 frames per second. Never transparent: it always shows the studio floor |
+
+**Cinematic** turns the board at a steady speed while the camera glides closer and lower, then back, with a
+light blur in front of and behind the middle of the board. It ends where it starts, so it loops.
+
+To make a movie like the one at the top: **Movie** Cinematic, **Seconds** 16, **Longest side** 1280,
+**Zoom %** 80 and **Background** Filled. Use **Draft** quality to try things out, then **Fast** for the final one.
+
+## Blender
+
+Blender is optional. Install version 5 from [blender.org](https://www.blender.org) in its usual place, and
+open Studio Render again. The plugin runs it in the background, with the same camera, lights and size.
+It uses the graphics card if Blender supports it.
+
+KiCad's 3D export has no real materials, so the plugin guesses metal and plastic from the colours. An
+unusual part may look wrong.
+
 ## Speed
 
-KiCad's raytracer runs on the CPU only. Times for one 79 x 78 mm board on an M4 Pro:
+Times for one 79 x 78 mm board on an M4 Pro.
+
+KiCad's raytracer runs on the CPU only:
 
 | Quality | 4K | Preview |
 | --- | --- | --- |
@@ -85,45 +224,19 @@ KiCad's raytracer runs on the CPU only. Times for one 79 x 78 mm board on an M4 
 | High | 5.5 s | 1.0 s |
 | High, with floor | 21.2 s | 1.7 s |
 
-Previews are drawn at full Retina resolution, which takes about 0.4 s longer than the
-times above.
+Previews are drawn at full Retina resolution, which takes about 0.4 s longer. The live view is ready a
+few seconds after the window opens, and is refreshed when the board is saved.
 
-While the camera or lights change, the preview shows a simpler picture drawn by the GPU.
-It follows the light settings, but has no shadows or reflections. The raytraced preview replaces it when you stop. The GPU view is
-ready a few seconds after the window opens, and is refreshed when the board is saved.
+| Animation or movie | Time |
+| --- | --- |
+| Animated PNG, 36 frames of 640 x 360 | 12 s |
+| GIF, 36 frames of 640 x 360 | 18 s |
+| Blender still, 1920 x 1080, Fast | 11 s |
+| Cinematic movie, 16 s, 1280 x 720, Draft | about 7 min |
+| Cinematic movie, 16 s, 1280 x 720, Fast | about 11 min |
 
-## Turntable
-
-**Save turntable...** turns the board once from the current view, with the lights, quality
-and background you chose. Turn the board in the preview first to check that its corners
-stay inside the picture.
-
-| Format | Quality | Notes |
-| --- | --- | --- |
-| Animated PNG (`.png`) | The same as a still picture | Smooth transparent edges, larger file. Works in browsers; some apps show only the first frame |
-| GIF (`.gif`) | 256 colours, with some grain | Hard transparent edges. Works everywhere |
-
-36 frames of 640 x 360 took 12 s as PNG and 18 s as GIF for one board on an M4 Pro.
-At 1920 x 1080, expect about 30 s and 15 MB as PNG, and 100 s and 6 MB as GIF (estimated from
-shorter turntables). **Longest side** goes up to 3840 pixels; PNG is the better choice for large sizes.
-
-## Blender
-
-If Blender is installed in its usual place, choose it as the **Renderer** for still pictures, or
-save a turntable as `.mp4`. It works in the background with the same camera, lights and size.
-
-- **Quality** sets the number of rays: Draft 48, Fast 96, High 256 per pixel, and half of that for movies.
-- A filled background is a grey studio floor, and **Colour** gives that floor your colour. The lights
-  make it lighter or darker than the exact colour; KiCad's pictures have the exact one. With a transparent one, **Floor with shadows** adds only the shadow.
-- Movies have 24 frames per second and always show the studio floor, as MP4 has no transparency.
-- **Movie > Cinematic** makes a slow turn while the camera glides closer and lower, then back, with
-  a light blur in front of and behind the middle of the board. It ends where it starts, so it loops.
-  **Zoom in %** sets how close it gets. Every second of a movie is 24 pictures, so long ones take a while.
-- The live preview, GIFs and animated PNGs are still made by KiCad, so Blender's colours differ from the preview.
-- KiCad's 3D file has no real materials, so the plugin guesses metal and plastic from the colours.
-
-On an M4 Pro, a 1920 x 1080 picture took about 11 s, and a 4 second movie of 1280 x 720 took
-2 min 20 s. The first render after installing Blender takes about 30 s longer.
+The movie times are estimated from shorter tests. The first render after installing Blender takes about
+30 s longer.
 
 ## Limits
 
